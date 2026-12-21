@@ -67,6 +67,9 @@ def main() -> int:
     add.add_argument("--role", choices=ROLES, required=True)
     add.add_argument("--pubkey", required=True, help="npub or 64 hex characters")
     commands.add_parser("remove", help="remove a member").add_argument("handle")
+    rename = commands.add_parser("rename", help="change a member's handle and reserve the old one")
+    rename.add_argument("old")
+    rename.add_argument("new")
     commands.add_parser(
         "ban", help="ban a member's key: it's removed, and can't join or post again"
     ).add_argument("handle")
@@ -83,6 +86,9 @@ def main() -> int:
             elif args.command == "remove":
                 store.remove_member(args.handle)
                 print(f"Removed {args.handle}.")
+            elif args.command == "rename":
+                store.rename_member(args.old, args.new)
+                print(f"Renamed {args.old} to {args.new} ({args.old} is now reserved).")
             elif args.command == "ban":
                 store.ban_member(args.handle)
                 print(f"Banned {args.handle}. Their old posts stay until they're hidden.")

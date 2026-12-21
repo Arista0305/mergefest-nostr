@@ -942,6 +942,37 @@ class Store:
             if cursor.rowcount == 0:
                 raise ValueError("no member has that handle")
 
+    def rename_member(self, old_handle: str, new_handle: str) -> None:
+        check_handle(old_handle)
+        check_handle(new_handle)
+        if old_handle == new_handle:
+            raise ValueError("new handle must be different from the current handle")
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            row = self.db.execute(
+                "SELECT pubkey FROM members WHERE handle = ?", (old_handle,)
+            ).fetchone()
+            if row is None:
+                banned = self.db.execute(
+                    "SELECT 1 FROM banned_keys WHERE handle = ?", (old_handle,)
+                ).fetchone()
+                if banned is not None:
+                    raise ValueError("cannot rename a banned member")
+                raise ValueError("no member has that handle")
+            if self.is_banned(row["pubkey"]):
+                raise ValueError("cannot rename a banned member")
+            if self.member_by_handle(new_handle):
+                raise ValueError("that handle is taken")
+            self._check_protected_handle(new_handle)
+            self.db.execute(
+                "UPDATE members SET handle = ? WHERE pubkey = ?",
+                (new_handle, row["pubkey"]),
+            )
+            self.db.execute(
+                "INSERT INTO reserved_handles (handle) VALUES (?) ON CONFLICT (handle) DO NOTHING",
+                (old_handle,),
+            )
+
     def reserve_handle(self, handle: str) -> None:
         check_handle(handle)
         with self.db:
