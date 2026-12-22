@@ -963,7 +963,16 @@ class Store:
                 raise ValueError("cannot rename a banned member")
             if self.member_by_handle(new_handle):
                 raise ValueError("that handle is taken")
-            self._check_protected_handle(new_handle)
+            protected = self.db.execute(
+                "SELECT handle FROM reserved_handles UNION "
+                "SELECT handle FROM members WHERE role IN ('club', 'bhawan', 'department') "
+                "AND pubkey != ?",
+                (row["pubkey"],),
+            )
+            if any(lookalike(new_handle, r["handle"]) for r in protected):
+                raise ValueError(
+                    "that handle is reserved or looks too similar to a protected handle"
+                )
             self.db.execute(
                 "UPDATE members SET handle = ? WHERE pubkey = ?",
                 (new_handle, row["pubkey"]),
@@ -996,3 +1005,10 @@ class Store:
     def members(self) -> list[dict]:
         rows = self.db.execute("SELECT * FROM members ORDER BY handle")
         return [dict(row) for row in rows]
+
+    def unreserve_handle(self, handle: str) -> None:
+        check_handle(handle)
+        with self.db:
+            cursor = self.db.execute("DELETE FROM reserved_handles WHERE handle = ?", (handle,))
+            if cursor.rowcount == 0:
+                raise ValueError("that handle is not reserved")

@@ -197,3 +197,48 @@ def test_rename_refuses_invalid_cases(store, run_members, new_key):
     assert store.member(alice_key)["handle"] == "alice"
     assert store.member_by_handle("newname") is None
     assert "alice" not in store.reserved_handles()
+
+
+def test_unreserve_releases_handle_for_signup_or_rename_back(store, run_members, new_key):
+    secret = new_key()
+    pubkey = public_key(secret)
+    store.add_member(pubkey, "oldclub", "club")
+
+    assert run_members("rename", "oldclub", "newclub").returncode == 0
+    assert "oldclub" in store.reserved_handles()
+
+    # Cannot rename back while oldclub is reserved.
+    blocked = run_members("rename", "newclub", "oldclub")
+    assert blocked.returncode == 1
+    assert "protected handle" in blocked.stderr
+
+    # Releasing oldclub lets the member rename back (or lets another user join).
+    unreserved = run_members("unreserve", "oldclub")
+    assert unreserved.returncode == 0, unreserved.stderr
+    assert unreserved.stdout.strip() == "Unreserved oldclub."
+    assert "oldclub" not in store.reserved_handles()
+
+    renamed_back = run_members("rename", "newclub", "oldclub")
+    assert renamed_back.returncode == 0, renamed_back.stderr
+    assert store.member(pubkey)["handle"] == "oldclub"
+
+    # Unreserving a handle that isn't reserved fails cleanly.
+    missing = run_members("unreserve", "notreserved")
+    assert missing.returncode == 1
+    assert "not reserved" in missing.stderr
+    assert "Traceback" not in missing.stderr
+
+
+def test_club_can_fix_typo_in_own_handle(store, run_members, new_key):
+    club_key = public_key(new_key())
+    maths_key = public_key(new_key())
+    store.add_member(club_key, "codlngclub", "club")
+    store.add_member(maths_key, "maths_club", "club")
+
+    r1 = run_members("rename", "codlngclub", "codingclub")
+    assert r1.returncode == 0, r1.stderr
+    assert store.member(club_key)["handle"] == "codingclub"
+
+    r2 = run_members("rename", "maths_club", "maths-club")
+    assert r2.returncode == 0, r2.stderr
+    assert store.member(maths_key)["handle"] == "maths-club"

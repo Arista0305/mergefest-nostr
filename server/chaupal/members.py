@@ -75,6 +75,7 @@ def main() -> int:
     ).add_argument("handle")
     commands.add_parser("unban", help="let a banned key join again").add_argument("handle")
     commands.add_parser("reserve", help="protect a handle from signup").add_argument("handle")
+    commands.add_parser("unreserve", help="release a reserved handle").add_argument("handle")
     commands.add_parser("list", help="show members and reservations")
     args = parser.parse_args()
 
@@ -103,6 +104,9 @@ def main() -> int:
             elif args.command == "reserve":
                 store.reserve_handle(args.handle)
                 print(f"Reserved {args.handle}.")
+            elif args.command == "unreserve":
+                store.unreserve_handle(args.handle)
+                print(f"Unreserved {args.handle}.")
             else:
                 print("Members (handle, role, pubkey):")
                 for member in store.members():
