@@ -65,6 +65,23 @@ def create_app(
     async def websocket(websocket: WebSocket):
         await relay.serve(websocket)
 
+    if relay.metrics is not None:
+        expected = settings.metrics_token.encode()
+
+        @app.get("/metrics", include_in_schema=False)
+        async def metrics(request: Request):
+            scheme, _, token = request.headers.get("authorization", "").partition(" ")
+            if scheme.lower() != "bearer" or not secrets.compare_digest(token.encode(), expected):
+                raise HTTPException(
+                    401, "Metrics token required", headers={"WWW-Authenticate": "Bearer"}
+                )
+            clients = relay.clients
+            return Response(
+                relay.metrics.render(len(clients), sum(len(c.subscriptions) for c in clients)),
+                media_type="text/plain; version=0.0.4; charset=utf-8",
+                headers={"Cache-Control": "no-store"},
+            )
+
     @app.get("/")
     async def home(request: Request):
         # Nostr clients ask for the relay information document with this header (NIP-11).
