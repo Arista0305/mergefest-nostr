@@ -83,6 +83,8 @@ type Props = {
   publishPost?: (event: Event) => Promise<unknown>;
   /** Sends your post again to the relays that didn't take it. */
   onRetry?: (event: Event, urls: string[]) => void;
+  followingPubkeys?: readonly string[];
+  onToggleFollow?: (pubkey: string) => Promise<void> | void;
 };
 
 const PAGE_SIZE = 200;
@@ -348,6 +350,8 @@ function PostList({
   connected,
   publishPost,
   onRetry,
+  followingPubkeys,
+  onToggleFollow,
   tag,
   view,
   pageSize,
@@ -377,6 +381,7 @@ function PostList({
 
   const viewerPubkey = secretKey ? publicKeyOf(secretKey) : (currentPubkey ?? null);
   const canBookmark = Boolean(secretKey);
+  const followSet = new Set(followingPubkeys ?? []);
 
   // Posts in the first load are never held back: there's nothing to read yet.
   const loaded = useRef(false);
@@ -841,6 +846,9 @@ function PostList({
                 canBookmark={canBookmark}
                 bookmarkedByMe={bookmarkedKeys.has(bookmarkKey(ref))}
                 onBookmark={togglePostBookmark}
+                canFollow={Boolean(secretKey && onToggleFollow && viewerPubkey !== event.pubkey)}
+                isFollowing={followSet.has(event.pubkey)}
+                onToggleFollow={onToggleFollow}
               >
                 {secretKey && <Report post={event} relay={relay} secretKey={secretKey} />}
               </Post>
@@ -991,6 +999,11 @@ function PostList({
                     canBookmark={canBookmark}
                     bookmarkedByMe={bookmarkedKeys.has(bookmarkKey(ref))}
                     onBookmark={togglePostBookmark}
+                    canFollow={Boolean(
+                      secretKey && onToggleFollow && viewerPubkey !== event.pubkey,
+                    )}
+                    isFollowing={followSet.has(event.pubkey)}
+                    onToggleFollow={onToggleFollow}
                     context={
                       missing
                         ? "In reply to a post outside this feed"
