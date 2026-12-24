@@ -554,3 +554,57 @@ it("does not keep a moderated parent visible to show its reply draft", () => {
   expect(screen.queryByText("Example")).toBeNull();
   expect(screen.queryByLabelText("New reply")).toBeNull();
 });
+
+it("dismisses a pending report and filters by status", async () => {
+  const hiddenPost = finalizeEvent(
+    { kind: 1, content: "Hidden item", tags: [], created_at: 2 },
+    newSecretKey(),
+  );
+  const pendingSummary = {
+    post,
+    reporter_count: 1,
+    reasons: ["spam"],
+    hidden: false,
+    dismissed: false,
+    status: "pending" as const,
+  };
+  const hiddenSummary = {
+    post: hiddenPost,
+    reporter_count: 1,
+    reasons: ["profanity"],
+    hidden: true,
+    dismissed: false,
+    status: "hidden" as const,
+  };
+  const dismissedSummary = { ...pendingSummary, dismissed: true, status: "dismissed" as const };
+
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json([pendingSummary, hiddenSummary]))
+    .mockResolvedValueOnce(Response.json({ id: post.id, dismissed: true }))
+    .mockResolvedValueOnce(Response.json([dismissedSummary, hiddenSummary]));
+  vi.stubGlobal("fetch", request);
+
+  render(
+    <Admin handles={new Map()} secretKey={newSecretKey()}>
+      Feed
+    </Admin>,
+  );
+  fireEvent.click(await screen.findByText("Review reports"));
+  await screen.findByText("Example");
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Pending/ }));
+  expect(screen.getByText("Example")).toBeInTheDocument();
+  expect(screen.queryByText("Hidden item")).toBeNull();
+
+  fireEvent.click(screen.getByText("Dismiss"));
+  await waitFor(() => expect(screen.getByText("No reported posts.")).toBeInTheDocument());
+
+  fireEvent.click(screen.getByRole("tab", { name: /^Dismissed/ }));
+  expect(screen.getByText("Example")).toBeInTheDocument();
+
+  const [url, options] = request.mock.calls[2];
+  expect(url).toBe(window.location.origin + "/api/admin/posts/" + post.id + "/dismiss");
+  expect(options.method).toBe("POST");
+});

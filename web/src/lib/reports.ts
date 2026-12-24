@@ -34,11 +34,15 @@ export function signReport(post: Event, reason: keyof typeof reasons, key: Uint8
   );
 }
 
+export type ReportStatus = "pending" | "hidden" | "dismissed";
+
 export type Summary = {
   post: Event;
   reporter_count: number;
   reasons: string[];
   hidden: boolean;
+  dismissed?: boolean;
+  status?: ReportStatus;
   /** For a profile, notice or calendar event: its slot (kind:pubkey:d). Hiding by it survives edits. */
   address?: string;
 };

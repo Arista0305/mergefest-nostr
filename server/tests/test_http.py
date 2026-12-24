@@ -192,6 +192,7 @@ def test_admin_routes_require_signed_admin_request(client, settings, new_key, me
         ("GET", "/api/admin/reports"),
         ("POST", "/api/admin/posts/unknown/hide"),
         ("POST", "/api/admin/posts/unknown/unhide"),
+        ("POST", "/api/admin/posts/unknown/dismiss"),
     ]:
         url = "http://testserver" + path
         forged = sign_event(admin, 27235, "", [["u", url], ["method", method]])
@@ -208,6 +209,47 @@ def test_admin_routes_require_signed_admin_request(client, settings, new_key, me
         ]:
             response = client.request(method, path, headers={"Authorization": token})
             assert response.status_code == 403
+
+
+def test_dismiss_report_hides_from_pending_until_new_reporter(
+    client, settings, store, new_key, member_key
+):
+    admin = new_key()
+    settings.admins = {public_key(admin)}
+    second_reporter = new_key()
+    store.add_member(public_key(second_reporter), "second")
+
+    post = sign_event(member_key, 1, "Harmless post", [])
+    store.add_event(post)
+    first_report = sign_event(
+        member_key, 1984, "", [["e", post["id"], "spam"], ["p", post["pubkey"]]]
+    )
+    store.add_event(first_report)
+
+    dismiss_url = f"http://testserver/api/admin/posts/{post['id']}/dismiss"
+    res = client.post(
+        dismiss_url, headers={"Authorization": auth_header(admin, dismiss_url, "POST")}
+    )
+    assert res.status_code == 200
+
+    reports_url = "http://testserver/api/admin/reports"
+    items = client.get(
+        reports_url, headers={"Authorization": auth_header(admin, reports_url, "GET")}
+    ).json()
+    assert len(items) == 1
+    assert items[0]["dismissed"] is True
+    assert items[0]["hidden"] is False
+
+    # A new report from another member reopens it as pending while preserving history
+    second_report = sign_event(
+        second_reporter, 1984, "", [["e", post["id"], "other"], ["p", post["pubkey"]]]
+    )
+    store.add_event(second_report)
+    items = client.get(
+        reports_url, headers={"Authorization": auth_header(admin, reports_url, "GET")}
+    ).json()
+    assert not items[0].get("dismissed")
+    assert items[0]["reporter_count"] == 2
 
 
 @pytest.mark.parametrize("kind", [1, 1068])

@@ -129,6 +129,14 @@ CREATE TABLE IF NOT EXISTS banned_keys (
     role TEXT NOT NULL DEFAULT '',
     banned_at INTEGER NOT NULL
 );
+
+-- Dismissed report targets: keeps the reporter pubkeys present at dismissal so a new report
+-- from a different user brings the item back to pending review without losing history.
+CREATE TABLE IF NOT EXISTS dismissed_reports (
+    target_key TEXT PRIMARY KEY,
+    reporters TEXT NOT NULL
+);
+
 """
 
 # How long to wait for another process that is writing, before giving up.
@@ -929,18 +937,70 @@ class Store:
             reporters.setdefault(key, set()).add(report["pubkey"])
             reasons.setdefault(key, set()).add(reason)
 
-        return [
-            {
-                "post": targets[key],
-                "hidden": self.is_event_hidden(targets[key]),
-                "reporter_count": len(keys),
-                "reasons": sorted(reasons[key]),
-                # Replaceable events are hidden by this address, so a hide still
-                # works after the author publishes a new version.
-                **({"address": f"{key[2]}:{key[1]}:{key[3]}"} if key[0] == "slot" else {}),
-            }
-            for key, keys in reporters.items()
-        ]
+        dismissed_rows = {
+            row["target_key"]: set(json.loads(row["reporters"]))
+            for row in self.db.execute("SELECT target_key, reporters FROM dismissed_reports")
+        }
+
+        results = []
+        for key, keys in reporters.items():
+            target_str = (
+                f"slot:{key[2]}:{key[1]}:{key[3]}" if key[0] == "slot" else f"post:{key[1]}"
+            )
+            hidden = self.is_event_hidden(targets[key])
+            dismissed_by = dismissed_rows.get(target_str, set())
+            is_dismissed = not hidden and bool(dismissed_by) and keys.issubset(dismissed_by)
+            results.append(
+                {
+                    "post": targets[key],
+                    "hidden": hidden,
+                    "reporter_count": len(keys),
+                    "reasons": sorted(reasons[key]),
+                    **({"dismissed": True} if is_dismissed else {}),
+                    # Replaceable events are hidden by this address, so a hide still
+                    # works after the author publishes a new version.
+                    **({"address": f"{key[2]}:{key[1]}:{key[3]}"} if key[0] == "slot" else {}),
+                }
+            )
+        return results
+
+    def dismiss_post(self, post_id: str) -> bool:
+        return self._dismiss_target(("post", post_id))
+
+    def dismiss_slot(self, address: str) -> bool:
+        slot = parse_address(address)
+        if not slot:
+            return False
+        kind, pubkey, d = slot
+        return self._dismiss_target(("slot", pubkey, kind, d))
+
+    def _dismiss_target(self, target_key: tuple) -> bool:
+        target_str = (
+            f"slot:{target_key[2]}:{target_key[1]}:{target_key[3]}"
+            if target_key[0] == "slot"
+            else f"post:{target_key[1]}"
+        )
+        current_reporters: set[str] = set()
+        for row in self.db.execute("SELECT raw FROM events WHERE kind = ?", (REPORT_KIND,)):
+            report = json.loads(row["raw"])
+            tags = [tag for tag in report["tags"] if len(tag) >= 2]
+            target = next((tag for tag in tags if tag[0] == "e"), None)
+            address = next((tag for tag in tags if tag[0] == "a"), None)
+            found = self._report_target(target, address)
+            if found and found[0] == target_key:
+                current_reporters.add(report["pubkey"])
+        if not current_reporters:
+            return False
+        with self.db:
+            self.db.execute(
+                """
+                INSERT INTO dismissed_reports (target_key, reporters)
+                VALUES (?, ?)
+                ON CONFLICT(target_key) DO UPDATE SET reporters = excluded.reporters
+                """,
+                (target_str, json.dumps(sorted(current_reporters))),
+            )
+        return True
 
     def _report_target(self, target, address) -> tuple[tuple, dict] | None:
         """The reported event, as it is now, and a key that's the same for every version.
