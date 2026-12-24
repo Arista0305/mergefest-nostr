@@ -134,7 +134,8 @@ CREATE TABLE IF NOT EXISTS banned_keys (
 -- from a different user brings the item back to pending review without losing history.
 CREATE TABLE IF NOT EXISTS dismissed_reports (
     target_key TEXT PRIMARY KEY,
-    reporters TEXT NOT NULL
+    reporters TEXT NOT NULL,
+    event_id TEXT NOT NULL DEFAULT ''
 );
 
 """
@@ -215,6 +216,12 @@ class Store:
             self._use_wal()
             self.db.execute("PRAGMA foreign_keys = ON")
             self.db.executescript(SCHEMA)
+            cols = {row["name"] for row in self.db.execute("PRAGMA table_info(dismissed_reports)")}
+            if "event_id" not in cols:
+                self.db.execute(
+                    "ALTER TABLE dismissed_reports ADD COLUMN event_id TEXT NOT NULL DEFAULT ''"
+                )
+
             registrations.initialize(self.db)
             self._index_replacements()
             self._index_tags()
@@ -895,13 +902,8 @@ class Store:
         self.db.execute("UPDATE relay_state SET value = ? WHERE key = 'visibility'", (version,))
         self._add_to_feed(visibility=version)
 
-    def reported_posts(self) -> list[dict]:
-        """Newest reports first. Count a reporter once even across different reasons.
-
-        A report on a post names its id. A report on a replaceable event also names
-        its slot with an "a" tag (kind:pubkey:d), so it still counts after the author edits it,
-        and the admin sees the latest version.
-        """
+    def _group_reports(self) -> tuple[dict, dict, dict]:
+        """Group valid reports by target key in one pass."""
         targets = {}
         reporters = {}
         reasons = {}
@@ -936,20 +938,35 @@ class Store:
             targets[key] = event
             reporters.setdefault(key, set()).add(report["pubkey"])
             reasons.setdefault(key, set()).add(reason)
+        return targets, reporters, reasons
 
+    def reported_posts(self) -> list[dict]:
+        """Newest reports first. Count a reporter once even across different reasons.
+
+        A report on a post names its id. A report on a replaceable event also names
+        its slot with an "a" tag (kind:pubkey:d), so it still counts after the author edits it,
+        and the admin sees the latest version.
+        """
+        targets, reporters, reasons = self._group_reports()
         dismissed_rows = {
-            row["target_key"]: set(json.loads(row["reporters"]))
-            for row in self.db.execute("SELECT target_key, reporters FROM dismissed_reports")
+            row["target_key"]: (set(json.loads(row["reporters"])), row["event_id"])
+            for row in self.db.execute(
+                "SELECT target_key, reporters, event_id FROM dismissed_reports"
+            )
         }
-
         results = []
         for key, keys in reporters.items():
             target_str = (
                 f"slot:{key[2]}:{key[1]}:{key[3]}" if key[0] == "slot" else f"post:{key[1]}"
             )
             hidden = self.is_event_hidden(targets[key])
-            dismissed_by = dismissed_rows.get(target_str, set())
-            is_dismissed = not hidden and bool(dismissed_by) and keys.issubset(dismissed_by)
+            dismissed_by, dismissed_event_id = dismissed_rows.get(target_str, (set(), ""))
+            is_dismissed = (
+                not hidden
+                and bool(dismissed_by)
+                and keys.issubset(dismissed_by)
+                and dismissed_event_id == targets[key]["id"]
+            )
             results.append(
                 {
                     "post": targets[key],
@@ -975,30 +992,28 @@ class Store:
         return self._dismiss_target(("slot", pubkey, kind, d))
 
     def _dismiss_target(self, target_key: tuple) -> bool:
+        targets, reporters, _ = self._group_reports()
+        if target_key not in reporters:
+            return False
         target_str = (
             f"slot:{target_key[2]}:{target_key[1]}:{target_key[3]}"
             if target_key[0] == "slot"
             else f"post:{target_key[1]}"
         )
-        current_reporters: set[str] = set()
-        for row in self.db.execute("SELECT raw FROM events WHERE kind = ?", (REPORT_KIND,)):
-            report = json.loads(row["raw"])
-            tags = [tag for tag in report["tags"] if len(tag) >= 2]
-            target = next((tag for tag in tags if tag[0] == "e"), None)
-            address = next((tag for tag in tags if tag[0] == "a"), None)
-            found = self._report_target(target, address)
-            if found and found[0] == target_key:
-                current_reporters.add(report["pubkey"])
-        if not current_reporters:
-            return False
         with self.db:
             self.db.execute(
                 """
-                INSERT INTO dismissed_reports (target_key, reporters)
-                VALUES (?, ?)
-                ON CONFLICT(target_key) DO UPDATE SET reporters = excluded.reporters
+                INSERT INTO dismissed_reports (target_key, reporters, event_id)
+                VALUES (?, ?, ?)
+                ON CONFLICT(target_key) DO UPDATE SET
+                   reporters = excluded.reporters,
+                   event_id = excluded.event_id
                 """,
-                (target_str, json.dumps(sorted(current_reporters))),
+                (
+                    target_str,
+                    json.dumps(sorted(reporters[target_key])),
+                    targets[target_key]["id"],
+                ),
             )
         return True
 

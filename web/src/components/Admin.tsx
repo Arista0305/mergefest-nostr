@@ -3,16 +3,15 @@ import type { Handles } from "../lib/handles";
 import { parseCalendarEvent } from "../lib/events";
 import { shortKey } from "../lib/keys";
 import { parseProfile } from "../lib/posts";
-import { adminRequest, reasons, type ReportStatus, type Summary } from "../lib/reports";
+import { adminRequest, reasons, type Summary } from "../lib/reports";
 import { POLL_KIND } from "../lib/polls";
 import { EventCard } from "./EventCard";
 import { Post } from "./Post";
 
 type Props = { secretKey: Uint8Array; handles: Handles; children: ReactNode };
-type FilterTab = "all" | ReportStatus;
+type FilterTab = "pending" | "hidden" | "dismissed" | "all";
 
-function itemStatus(item: Summary): ReportStatus {
-  if (item.status) return item.status;
+function itemStatus(item: Summary): "pending" | "hidden" | "dismissed" {
   if (item.hidden) return "hidden";
   if (item.dismissed) return "dismissed";
   return "pending";
@@ -21,7 +20,7 @@ export function Admin({ secretKey, handles, children }: Props) {
   const [allowed, setAllowed] = useState(false);
   const [open, setOpen] = useState(false);
   const [reports, setReports] = useState<Summary[]>([]);
-  const [filter, setFilter] = useState<FilterTab>("all");
+  const [filter, setFilter] = useState<FilterTab>("pending");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -141,7 +140,7 @@ export function Admin({ secretKey, handles, children }: Props) {
         </button>
       </div>
       <div role="tablist" aria-label="Report status" className="tag-header">
-        {(["all", "pending", "hidden", "dismissed"] as const).map((tab) => {
+        {(["pending", "hidden", "dismissed", "all"] as const).map((tab) => {
           const count =
             tab === "all"
               ? reports.length
