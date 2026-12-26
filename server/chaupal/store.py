@@ -216,12 +216,6 @@ class Store:
             self._use_wal()
             self.db.execute("PRAGMA foreign_keys = ON")
             self.db.executescript(SCHEMA)
-            cols = {row["name"] for row in self.db.execute("PRAGMA table_info(dismissed_reports)")}
-            if "event_id" not in cols:
-                self.db.execute(
-                    "ALTER TABLE dismissed_reports ADD COLUMN event_id TEXT NOT NULL DEFAULT ''"
-                )
-
             registrations.initialize(self.db)
             self._index_replacements()
             self._index_tags()
