@@ -6,8 +6,10 @@ import { publishedAt } from "../lib/notices";
 import { formatFullTime, type Profile } from "../lib/posts";
 import { shortKey } from "../lib/keys";
 import { postLink } from "../lib/post-links";
+import { PrintNotice } from "./PrintNotice";
 import { RelativeTime } from "./RelativeTime";
 import { TextContent } from "./TextContent";
+import { RoleBadge } from "./RoleBadge";
 
 type Props = {
   event: Event;
@@ -70,6 +72,7 @@ export function Post({
   const [followError, setFollowError] = useState("");
   const [liking, setLiking] = useState(false);
   const [likeError, setLikeError] = useState("");
+  const [printing, setPrinting] = useState(false);
   const [bookmarking, setBookmarking] = useState(false);
   const [bookmarkError, setBookmarkError] = useState("");
   const [copyStatus, setCopyStatus] = useState<"idle" | "copying" | "copied" | "manual">("idle");
@@ -160,6 +163,7 @@ export function Post({
           ) : (
             <span className="post-handle">{shortKey(event.pubkey)}</span>
           )}
+          <RoleBadge pubkey={event.pubkey} />
           {link ? (
             <a className="post-permalink" data-post-route href={link}>
               <RelativeTime createdAt={original} />
@@ -209,6 +213,11 @@ export function Post({
               <span>{likeCount}</span>
             </button>
           )}
+          {event.kind === 1 && (
+            <button type="button" className="link" onClick={() => setPrinting(true)}>
+              Print
+            </button>
+          )}
           {link && (
             <button type="button" className="link" aria-live="polite" onClick={copyLink}>
               {copyStatus === "copied" ? "Copied" : "Copy link"}
@@ -241,6 +250,14 @@ export function Post({
           </label>
         )}
       </div>
+      {printing && (
+        <PrintNotice
+          event={event}
+          handle={handle}
+          name={profile?.name}
+          onClose={() => setPrinting(false)}
+        />
+      )}
     </article>
   );
 }
