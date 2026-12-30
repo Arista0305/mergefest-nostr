@@ -43,8 +43,12 @@ it("injects a strict Content Security Policy into the built index.html without u
     expect(scriptSrc).not.toContain("'unsafe-inline'");
     expect(scriptSrc).not.toContain("'unsafe-eval'");
 
-    expect(directives.get("img-src")).toEqual(expect.arrayContaining(["'self'", "https:", "data:", "blob:"]));
-    expect(directives.get("connect-src")).toEqual(expect.arrayContaining(["'self'", "ws:", "wss:", "http:", "https:"]));
+    expect(directives.get("img-src")).toEqual(
+      expect.arrayContaining(["'self'", "https:", "data:", "blob:"]),
+    );
+    expect(directives.get("connect-src")).toEqual(
+      expect.arrayContaining(["'self'", "ws:", "wss:", "http:", "https:"]),
+    );
     expect(directives.get("worker-src")).toEqual(expect.arrayContaining(["'self'", "blob:"]));
     expect(directives.get("object-src")).toEqual(["'none'"]);
     expect(directives.get("base-uri")).toEqual(["'self'"]);
