@@ -34,7 +34,7 @@ function cspPlugin(): Plugin {
               "http-equiv": "Content-Security-Policy",
               content: BUILT_CSP,
             },
-            injectTo: "head",
+            injectTo: "head-prepend",
           },
         ],
       };

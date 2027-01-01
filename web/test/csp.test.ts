@@ -31,7 +31,12 @@ it("injects a strict Content Security Policy into the built index.html without u
     const builtHtml = readFileSync(join(outDir, "index.html"), "utf8");
     const doc = new DOMParser().parseFromString(builtHtml, "text/html");
     const meta = doc.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    const firstScript = doc.querySelector("script");
     expect(meta).not.toBeNull();
+    expect(firstScript).not.toBeNull();
+    expect(
+      meta!.compareDocumentPosition(firstScript!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     const content = meta!.getAttribute("content") ?? "";
     expect(content).toBe(BUILT_CSP);
