@@ -73,6 +73,8 @@ The protocol is split into short numbered documents called [NIPs](https://github
 | `chaupal/app.py` | The FastAPI app that ties it together |
 | `chaupal/seed.py` | Made-up clubs, students and posts for trying things out |
 
+
+
 ## Run it
 
 You need Python 3.10 or newer and Node 22.13 or newer.
@@ -136,6 +138,16 @@ Set `CHAUPAL_ADMINS` to a comma-separated list of public keys in hex before star
 Signed-in members can choose **Report** below a post. Admins can open **Review reports**, refresh the list, and hide or unhide posts. The count is per distinct reporter. Hiding keeps the original post in SQLite so it can be restored.
 
 If you run a reverse proxy, preserve the public host and scheme for signed admin requests. The web feed uses subscription IDs starting with `chaupal-feed:` to receive `["VISIBILITY", subscription_id, version]` over the existing relay WebSocket. A changed version triggers a fresh query, including after a disconnect. Run one relay process for live updates. Older versions of the relay can serve stored reports and hidden posts. Do not run them against a moderated database.
+
+## Rate-limiting `REQ` subscriptions
+
+Each relay worker limits how many `REQ` messages a connection and a worker process can send inside a sliding window (including when replacing an open subscription with the same ID). Refused requests close that subscription ID with `["CLOSED", <sub id>, "rate-limited: ..."]`.
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `CHAUPAL_MAX_REQS` | `20` | Maximum `REQ` messages one WebSocket connection can send within `CHAUPAL_REQ_WINDOW_SECONDS`. |
+| `CHAUPAL_MAX_PROCESS_REQS` | `100` | Maximum `REQ` messages all connections on one relay worker process can send within `CHAUPAL_REQ_WINDOW_SECONDS`. |
+| `CHAUPAL_REQ_WINDOW_SECONDS` | `5` | Sliding window length in seconds for per-connection and per-process `REQ` rate limits. |
 
 ## Contributing
 
