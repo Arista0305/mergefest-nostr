@@ -14,7 +14,6 @@ export type Status = "connected" | "connecting" | "disconnected";
 const CONNECT_TIMEOUT_MS = 10_000;
 const MAX_RETRY_DELAY_MS = 30_000;
 
-/** How long to wait after this many failures in a row: 1, 2, 4, 8, 16, then always 30 s. */
 /**
  * Exponential backoff with equal jitter: [0.5 * base, base] where base is
  * 1, 2, 4, 8, 16, then 30 s, so browsers don't reconnect in lockstep after a restart.

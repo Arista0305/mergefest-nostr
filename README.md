@@ -73,8 +73,6 @@ The protocol is split into short numbered documents called [NIPs](https://github
 | `chaupal/app.py` | The FastAPI app that ties it together |
 | `chaupal/seed.py` | Made-up clubs, students and posts for trying things out |
 
-
-
 ## Run it
 
 You need Python 3.10 or newer and Node 22.13 or newer.
